@@ -1,0 +1,1236 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ห้องตัดต่อ</title>
+<meta name="claude:search" content="โปรแกรมตัดต่อวิดีโอในเบราว์เซอร์ (video editor) อัปโหลดคลิป ตัดแบ่ง ตัดหัวท้าย ลบช่วง ปรับความเร็ว แล้วดาวน์โหลด บันทึกงานไว้ในเบราว์เซอร์อัตโนมัติ หน้าตาเป็นแอปตัดต่อโทนมืดพร้อมไทม์ไลน์">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#101114;--panel:#181a1f;--line:#2a2d35;--text:#eceef2;--dim:#949aa8;--accent:#ffb224;--ink:#1a1203;--danger:#ff6b6b}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--text);font:15px/1.5 "IBM Plex Sans Thai",system-ui,sans-serif;min-height:100vh}
+button,select{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 13px;cursor:pointer}
+button:hover:not(:disabled){border-color:#4b505d}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,select:focus-visible,label:focus-visible,#timeline:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.primary{background:var(--accent);color:var(--ink);border-color:var(--accent);font-weight:600}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#101114">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+</head>
+<body>
+<style>
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 20px;border-bottom:1px solid var(--line)}
+h1{font-size:17px;font-weight:600}
+#fileName{color:var(--dim);font-size:13px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;margin:24px auto;width:min(720px,calc(100% - 32px));min-height:60vh;border:2px dashed var(--line);border-radius:16px;text-align:center;padding:24px}
+#drop.over{border-color:var(--accent);background:#ffb22410}
+#drop p{color:var(--dim)}
+</style>
+<header><h1>ห้องตัดต่อ</h1><span id="fileName"></span><span id="saveMsg" role="status" style="font-size:12px;color:var(--accent);margin-left:auto"></span><button id="change" hidden>เปลี่ยนไฟล์</button></header>
+<style>
+nav{display:flex;gap:6px;justify-content:center;padding:12px 12px 0}
+nav button[aria-selected=true]{background:var(--accent);color:var(--ink);border-color:var(--accent);font-weight:600}
+#story{max-width:1200px;margin:0 auto;padding:16px;display:grid;gap:14px;grid-template-columns:minmax(0,1fr) 290px}
+#story.over{outline:2px dashed var(--accent)}
+#view{width:100%;aspect-ratio:16/9;background:#000;border-radius:12px;display:block}
+#strip{position:relative;display:flex;overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px;gap:4px;min-height:104px}
+#strip button{flex:none;width:112px;padding:3px;font-size:11px;line-height:1.3;background:var(--bg)}
+#strip button[aria-current=true]{border:2px solid var(--accent)}
+#strip img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:5px;display:block}
+#strip p{color:var(--dim);margin:auto}
+#sSeek{width:100%;accent-color:var(--accent);margin:8px 0}
+#sWarn{font-size:12px;color:var(--accent);white-space:pre-line;max-height:130px;overflow:auto}
+@media (max-width:820px){#story{grid-template-columns:minmax(0,1fr);padding:10px}}
+</style>
+<nav role="tablist"><button id="tabStory" role="tab" aria-selected="true">ภาพเล่าเรื่อง</button><button id="tabVideo" role="tab" aria-selected="false">ตัดต่อวิดีโอ</button></nav>
+<main id="story">
+  <div>
+    <canvas id="view" width="1280" height="720" aria-label="ตัวอย่างวิดีโอ"></canvas>
+    <input type="range" id="sSeek" min="0" max="1" step="0.01" value="0" aria-label="เลื่อนเวลา">
+    <div class="tools"><button id="sPlay">▶ เล่น</button><span id="sTime" style="margin-right:auto">0:00.0 / 0:00.0</span>
+      <button id="sEarly">ภาพเริ่มเร็วขึ้น 0.5 วิ</button><button id="sLate">ช้าลง 0.5 วิ</button><button id="sDel">ลบภาพ</button></div>
+    <div id="strip"></div>
+  </div>
+  <aside>
+    <button class="primary" id="sPick">+ เพิ่มภาพ / เสียง / SRT</button>
+    <input type="file" id="sFiles" accept="image/*,audio/*,.srt" multiple hidden>
+    <p id="sInfo" style="font-size:13px;color:var(--dim)">เลือกหรือลากไฟล์ทั้งหมดมาพร้อมกันได้ ชื่อภาพใช้รูปแบบ S001_HH_MM_SS</p>
+    <p id="sWarn" role="status"></p>
+    <div class="tools" style="margin:0"><button id="sUndo" disabled>↶ ย้อนกลับ</button><button id="sNoAudio">ล้างเสียง</button><button id="sNoSubs">ล้าง SRT</button><button id="sClear">ล้างทั้งหมด</button></div>
+    <label class="row"><span>ภาพเคลื่อนไหวช้าๆ (ซูม)</span><input type="checkbox" id="sMotion" checked></label>
+    <label class="row"><span>ฝังซับจาก SRT</span><input type="checkbox" id="sSubs"></label>
+    <div class="row"><label for="sSpeed">ความเร็ว</label><select id="sSpeed"><option>0.9</option><option selected>1</option><option>1.1</option><option>1.25</option><option>1.5</option></select></div>
+    <div class="row"><label for="sVolume">ระดับเสียง</label><output id="sVolumeText" for="sVolume">100%</output></div>
+    <input type="range" id="sVolume" min="0" max="400" step="10" value="100" style="width:100%;accent-color:var(--accent)">
+    <div class="row"><label for="sSize">ความละเอียด</label><select id="sSize"><option value="1080">1080p</option><option value="720">720p</option></select></div>
+    <div class="row"><button id="sIn">เริ่มส่งออกตรงนี้</button><button id="sOut">จบตรงนี้</button></div>
+    <div class="row"><span id="sRange" style="font-size:12px;color:var(--dim)">ส่งออกทั้งคลิป</span><button id="sAll">ทั้งคลิป</button></div>
+    <button class="primary" id="sExport" disabled>ส่งออกวิดีโอ</button>
+    <button id="sLast" disabled>เปิดไฟล์ที่ส่งออกล่าสุด</button>
+  </aside>
+</main>
+
+<div id="drop" hidden>
+  <h2>ลากวิดีโอมาวางที่นี่</h2>
+  <p>MP4, WebM หรือ MOV · ไฟล์ประมวลผลในเครื่องคุณ ไม่ถูกส่งไปที่ใด</p>
+  <button class="primary" id="pick">เลือกไฟล์วิดีโอ</button>
+  <p id="loadMsg" role="status"></p>
+</div>
+<input type="file" id="file" accept="video/*" hidden>
+
+<style>
+#editor{max-width:1200px;margin:0 auto;padding:16px;display:grid;gap:14px;grid-template-columns:minmax(0,1fr) 290px}
+.stage{background:#000;border-radius:12px;display:flex;align-items:center;justify-content:center;min-height:220px;overflow:hidden}
+#video{width:100%;max-height:56vh;display:block;cursor:pointer}
+aside{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px}
+aside h3{font-size:13px;color:var(--dim);font-weight:500}
+.chips{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.chips button{padding:6px 0;background:var(--bg)}
+.chips button[aria-pressed=true]{background:var(--accent);color:var(--ink);border-color:var(--accent);font-weight:600}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.row select{background:var(--bg)}
+#info{font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
+#export{margin-top:auto;padding:11px}
+.bottom{grid-column:1/-1;min-width:0}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+#time{font-variant-numeric:tabular-nums;margin-right:auto;padding-left:4px}
+#delete{color:var(--danger)}
+.scroll{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:0 14px 12px}
+#timeline{position:relative;min-width:100%;touch-action:none;user-select:none;cursor:text}
+#ruler{height:26px;position:relative;font-size:11px;color:var(--dim)}
+#ruler span{position:absolute;top:5px;transform:translateX(-50%);white-space:nowrap}
+#ruler span:first-child{transform:none}
+#ruler span:last-child{transform:translateX(-100%)}
+#track{position:relative;height:74px;border-radius:8px;background:#000}
+#thumbs{position:absolute;inset:0;width:100%;height:100%;border-radius:8px}
+.gap{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(45deg,#101114ee 0 6px,#23252cee 6px 12px)}
+.clip{position:absolute;top:0;bottom:0;border:2px solid #ffffff55;border-radius:6px;cursor:pointer}
+.clip.sel{border-color:var(--accent);background:#ffb22418}
+.clip b{position:absolute;left:14px;top:4px;font-size:11px;background:#000c;padding:0 5px;border-radius:4px;font-weight:500;pointer-events:none}
+.handle{position:absolute;top:-2px;bottom:-2px;width:14px;background:var(--accent);cursor:ew-resize;z-index:2}
+.handle::after{content:"";position:absolute;left:6px;top:28px;height:18px;width:2px;background:var(--ink)}
+.handle.l{left:-2px;border-radius:6px 0 0 6px}.handle.r{right:-2px;border-radius:0 6px 6px 0}
+#head{position:absolute;top:18px;height:84px;width:2px;margin-left:-1px;background:#fff;z-index:3;pointer-events:none}
+#head::before{content:"";position:absolute;left:-5px;top:-4px;border:6px solid transparent;border-top-color:#fff}
+.hint{font-size:12px;color:var(--dim);margin-top:8px}
+@media (max-width:820px){#editor{grid-template-columns:minmax(0,1fr);padding:10px}.bottom{order:1}aside{order:2}#time{width:100%}.hint{display:none}}
+</style>
+<main id="editor" hidden>
+  <div class="stage"><video id="video" playsinline preload="auto"></video></div>
+  <aside>
+    <h3>ความเร็วของคลิปที่เลือก</h3>
+    <div class="chips" id="speeds"></div>
+    <button id="speedAll">ใช้ความเร็วนี้กับทุกคลิป</button>
+    <div class="row"><label for="quality">ความละเอียด</label><select id="quality"><option value="0">เท่าต้นฉบับ</option><option value="1080">1080p</option><option value="720">720p</option></select></div>
+    <label class="row"><span>เก็บเสียง</span><input type="checkbox" id="audio" checked></label>
+    <div class="row"><label for="volume">เสียงทั้งวิดีโอ</label><output id="volumeText" for="volume">100%</output></div>
+    <input type="range" id="volume" min="0" max="400" step="10" value="100" style="width:100%;accent-color:var(--accent)">
+    <div class="row"><label for="clipVolume">เสียงคลิปที่เลือก</label><output id="clipVolumeText" for="clipVolume">100%</output></div>
+    <input type="range" id="clipVolume" min="0" max="400" step="10" value="100" style="width:100%;accent-color:var(--accent)">
+    <p id="info"></p>
+    <button id="forget">ลบวิดีโอและงานที่บันทึก</button>
+    <button class="primary" id="export">ส่งออกวิดีโอ</button>
+    <button id="vLast" disabled>เปิดไฟล์ที่ส่งออกล่าสุด</button>
+  </aside>
+  <section class="bottom">
+    <div class="tools">
+      <button id="play">▶ เล่น</button>
+      <span id="time"></span>
+      <button id="split" title="S">✂ แบ่งคลิป</button>
+      <button id="setIn" title="I">[ เริ่มตรงนี้</button>
+      <button id="setOut" title="O">จบตรงนี้ ]</button>
+      <button id="delete" title="Delete">ลบคลิป</button>
+      <button id="undo" title="Ctrl+Z">↶ ย้อนกลับ</button>
+      <button id="reset">เริ่มใหม่</button>
+      <select id="zoom" aria-label="ซูมไทม์ไลน์"><option value="1">ซูม 1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
+    </div>
+    <div class="scroll" id="scroll">
+      <div id="timeline" tabindex="0" aria-label="ไทม์ไลน์ ใช้ลูกศรซ้ายขวาเพื่อเลื่อน">
+        <div id="ruler"></div>
+        <div id="track"><canvas id="thumbs"></canvas><div id="clips"></div></div>
+        <div id="head"></div>
+      </div>
+    </div>
+    <p class="hint">คีย์ลัด: Space เล่น/หยุด · S แบ่ง · I / O ตั้งจุดเริ่ม/จบ · Delete ลบ · ← → เลื่อน (กด Shift = 1 วินาที) · Ctrl+Z ย้อนกลับ</p>
+  </section>
+</main>
+
+<style>
+#modal{position:fixed;inset:0;background:#000c;display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;width:min(520px,100%);max-height:92vh;overflow:auto;display:flex;flex-direction:column;gap:12px;text-align:center}
+#canvas,#result{width:100%;max-height:46vh;object-fit:contain;background:#000;border-radius:8px}
+progress{width:100%;height:10px;accent-color:var(--accent)}
+#status{color:var(--dim);font-size:13px}
+#download[hidden]~#removeOut{display:none}
+</style>
+<div id="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle" hidden>
+  <div class="box">
+    <h2 id="mTitle">กำลังส่งออก</h2>
+    <canvas id="canvas"></canvas>
+    <video id="result" controls playsinline hidden></video>
+    <progress id="bar" max="1" value="0"></progress>
+    <p id="status" role="status"></p>
+    <p id="keepMsg" role="status" style="font-size:12px;color:var(--accent)"></p>
+    <button class="primary" id="download" hidden>ดาวน์โหลด</button>
+    <button id="close">ยกเลิก</button>
+    <button id="removeOut">ลบไฟล์ที่ส่งออกนี้</button>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const video = $('video'), canvas = $('canvas'), timeline = $('timeline'), track = $('track');
+const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 4];
+const MIN = 0.1;
+let clips = [], sel = 0, history = [], duration = 0, url = '', baseName = 'video';
+let job = null, output = null, loadId = 0;
+let downloads = null;
+if (window.claude?.use) window.claude.use('downloads').then(d => downloads = d, () => {});
+
+const fmt = t => { const d = Math.round(t * 10), m = Math.floor(d / 600); return m + ':' + ((d % 600) / 10).toFixed(1).padStart(4, '0'); };
+const once = (el, ev) => new Promise((res, rej) => {
+  const ok = () => { done(); res(); }, bad = () => { done(); rej(new Error('อ่านวิดีโอไม่ได้')); };
+  const done = () => { el.removeEventListener(ev, ok); el.removeEventListener('error', bad); };
+  el.addEventListener(ev, ok); el.addEventListener('error', bad);
+});
+async function seek(el, t) {
+  if (Math.abs(el.currentTime - t) < 0.001 && el.readyState >= 2 && !el.seeking) return;
+  const p = once(el, 'seeked'); el.currentTime = t; await p;
+}
+
+/* ---------- ระดับเสียง (เกิน 100% ได้ด้วย Web Audio) ---------- */
+let volume = 1, previewGain = null, exportGain = null;
+function showVolume() {
+  $('volume').value = Math.round(volume * 100);
+  $('volumeText').textContent = Math.round(volume * 100) + '%';
+  $('volume').disabled = $('clipVolume').disabled = !$('audio').checked;
+  const v = Math.round((clips[sel]?.vol ?? 1) * 100);
+  $('clipVolume').value = v; $('clipVolumeText').textContent = v + '%';
+}
+function applyVolume() {
+  const level = volume * (clips[playing]?.vol ?? 1); // เสียงรวม × เสียงคลิป
+  if (!previewGain) {
+    if (level === 1) return; // ยังไม่ปรับ ให้เล่นเสียงตามปกติ
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const gain = audioCtx.createGain();
+      audioCtx.createMediaElementSource(video).connect(gain);
+      gain.connect(audioCtx.destination);
+      previewGain = gain;
+    } catch (e) { video.volume = Math.min(1, level); return; }
+  }
+  previewGain.gain.value = level;
+  audioCtx.resume();
+}
+$('volume').oninput = () => {
+  volume = $('volume').value / 100; showVolume(); applyVolume();
+  later('edit', () => url ? {clips, sel, volume} : null);
+};
+$('audio').onchange = showVolume;
+let clipVolumeEditing = false; // ลากหนึ่งครั้ง = ย้อนกลับหนึ่งขั้น
+$('clipVolume').oninput = () => {
+  if (!clipVolumeEditing) { push(); clipVolumeEditing = true; }
+  clips[sel].vol = $('clipVolume').value / 100;
+  applyVolume(); render();
+};
+$('clipVolume').onchange = () => { clipVolumeEditing = false; };
+
+/* ---------- โหลดไฟล์ ---------- */
+async function load(file, restoring) {
+  if (!file) return;
+  const id = ++loadId;
+  $('loadMsg').textContent = 'กำลังเปิดไฟล์…';
+  const next = URL.createObjectURL(file);
+  const probe = document.createElement('video');
+  probe.preload = 'auto'; probe.muted = true; probe.playsInline = true;
+  try {
+    const meta = once(probe, 'loadedmetadata'); probe.src = next; await meta;
+    if (!isFinite(probe.duration)) { // ไฟล์อัดหน้าจอบางชนิดไม่ระบุความยาว
+      probe.currentTime = 1e7; await once(probe, 'seeked');
+    }
+    if (!probe.videoWidth || !isFinite(probe.duration)) throw new Error('ไม่พบภาพวิดีโอ');
+  } catch (e) {
+    URL.revokeObjectURL(next);
+    $('loadMsg').textContent = 'เปิดไฟล์นี้ไม่ได้ เบราว์เซอร์อาจไม่รองรับตัวเข้ารหัส ลองแปลงเป็น MP4 (H.264) ก่อน';
+    if (url) alertLine($('loadMsg').textContent);
+    return;
+  }
+  if (id !== loadId) return;
+  video.pause();
+  if (url) URL.revokeObjectURL(url);
+  url = next; video.src = url; duration = probe.duration;
+  baseName = file.name.replace(/\.[^.]+$/, '') || 'video';
+  $('fileName').textContent = file.name; $('loadMsg').textContent = '';
+  $('drop').hidden = true; $('editor').hidden = false; $('change').hidden = false;
+  clips = [{start: 0, end: duration, speed: 1}]; sel = 0; history = []; $('zoom').value = '1'; timeline.style.width = '100%';
+  volume = 1; showVolume(); applyVolume();
+  if (!restoring) { forgetVideo(); put('video', file); }
+  render(); setMode(mode);
+  makeThumbs(probe, id);
+  return true;
+}
+function unhighlight() { $('drop').classList.remove('over'); $('story').classList.remove('over'); }
+function alertLine(msg) { $('fileName').textContent = msg; }
+async function makeThumbs(v, id) {
+  const c = $('thumbs'), g = c.getContext('2d');
+  c.width = 1600; c.height = 100;
+  const w = c.height * v.videoWidth / v.videoHeight, n = Math.min(40, Math.ceil(c.width / w)), cell = c.width / n;
+  try {
+    for (let i = 0; i < n; i++) {
+      await seek(v, Math.min(duration - 0.05, (i + 0.5) / n * duration));
+      if (id !== loadId) return;
+      const s = Math.max(cell / v.videoWidth, c.height / v.videoHeight);
+      g.save(); g.beginPath(); g.rect(i * cell, 0, cell, c.height); g.clip();
+      g.drawImage(v, i * cell + (cell - v.videoWidth * s) / 2, (c.height - v.videoHeight * s) / 2, v.videoWidth * s, v.videoHeight * s);
+      g.restore();
+    }
+  } catch (e) { /* ไม่มีภาพตัวอย่างก็ยังตัดต่อได้ */ }
+}
+$('pick').onclick = $('change').onclick = () => $('file').click();
+$('file').onchange = e => { load(e.target.files[0]); e.target.value = ''; };
+addEventListener('dragover', e => { e.preventDefault(); $(mode === 'story' ? 'story' : 'drop').classList.add('over'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) unhighlight(); });
+addEventListener('drop', e => { e.preventDefault(); unhighlight(); if (job) return; if (mode === 'story') addFiles(e.dataTransfer.files); else load(e.dataTransfer.files[0]); });
+
+/* ---------- แสดงผล ---------- */
+const pct = t => (t / duration * 100) + '%';
+function render() {
+  let html = '', last = 0;
+  clips.forEach((c, i) => {
+    if (c.start > last) html += `<div class="gap" style="left:${pct(last)};width:${pct(c.start - last)}"></div>`;
+    html += `<div class="clip${i === sel ? ' sel' : ''}" data-i="${i}" style="left:${pct(c.start)};width:${pct(c.end - c.start)}">` +
+      (c.speed !== 1 || (c.vol ?? 1) !== 1 ? `<b>${[c.speed !== 1 ? c.speed + '×' : '', (c.vol ?? 1) !== 1 ? '🔊' + Math.round(c.vol * 100) + '%' : ''].join(' ').trim()}</b>` : '') +
+      (i === sel ? '<div class="handle l" data-h="start"></div><div class="handle r" data-h="end"></div>' : '') + '</div>';
+    last = c.end;
+  });
+  if (duration > last) html += `<div class="gap" style="left:${pct(last)};width:${pct(duration - last)}"></div>`;
+  $('clips').innerHTML = html;
+  const steps = 5 * Number($('zoom').value);
+  $('ruler').innerHTML = Array.from({length: steps + 1}, (_, i) => `<span style="left:${i / steps * 100}%">${fmt(duration * i / steps)}</span>`).join('');
+  [...$('speeds').children].forEach(b => b.setAttribute('aria-pressed', Number(b.dataset.s) === clips[sel].speed));
+  $('info').textContent = `${clips.length} คลิป · ผลลัพธ์ยาว ${fmt(outLength())} · ใช้เวลาส่งออกใกล้เคียงกัน`;
+  $('delete').disabled = clips.length < 2;
+  $('undo').disabled = !history.length;
+  showVolume();
+  update();
+  later('edit', () => url ? {clips, sel, volume} : null);
+}
+const outLength = () => clips.reduce((s, c) => s + (c.end - c.start) / c.speed, 0);
+function update() {
+  $('head').style.left = pct(video.currentTime);
+  $('time').textContent = `${fmt(video.currentTime)} / ${fmt(duration)}`;
+  $('play').textContent = video.paused ? '▶ เล่น' : '❚❚ หยุด';
+}
+
+/* ---------- เล่นตัวอย่าง: ข้ามช่วงที่ตัดออกและปรับความเร็ว ---------- */
+let playing = -1;
+function tick() {
+  if (!video.paused && !video.seeking && playing >= 0) {
+    const c = clips[playing];
+    if (!c) playing = -1, video.pause();
+    else if (video.currentTime >= c.end - 0.02 || video.ended) {
+      const n = clips[++playing];
+      if (n) { applyVolume(); if (Math.abs(n.start - video.currentTime) > 0.05) video.currentTime = n.start; video.playbackRate = n.speed; if (video.ended) video.play(); }
+      else { video.pause(); playing = -1; }
+    }
+    update();
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+function toggle() {
+  if (!video.paused) return video.pause();
+  let i = clips.findIndex(c => video.currentTime < c.end - 0.05);
+  if (i < 0) i = 0, video.currentTime = clips[0].start;
+  else if (video.currentTime < clips[i].start) video.currentTime = clips[i].start;
+  playing = i; applyVolume(); video.playbackRate = clips[i].speed; video.play().catch(() => {});
+}
+function goto(t) { video.pause(); video.currentTime = Math.max(0, Math.min(duration, t)); update(); }
+video.onclick = $('play').onclick = toggle;
+['play', 'pause', 'seeked', 'timeupdate'].forEach(ev => video.addEventListener(ev, update));
+
+/* ---------- แก้ไข ---------- */
+const snapshot = () => JSON.stringify({clips, sel});
+function push(s = snapshot()) { history.push(s); if (history.length > 100) history.shift(); }
+function split() {
+  const t = video.currentTime, i = clips.findIndex(c => t > c.start + MIN && t < c.end - MIN);
+  if (i < 0) return;
+  video.pause(); push();
+  clips.splice(i, 1, {...clips[i], end: t}, {...clips[i], start: t});
+  sel = i + 1; render();
+}
+function setEdge(edge, t) {
+  const c = clips[sel];
+  const lo = edge === 'start' ? (clips[sel - 1]?.end ?? 0) : c.start + MIN;
+  const hi = edge === 'start' ? c.end - MIN : (clips[sel + 1]?.start ?? duration);
+  c[edge] = Math.max(lo, Math.min(hi, t));
+  return c[edge];
+}
+function edgeAtHead(edge) { video.pause(); push(); setEdge(edge, video.currentTime); render(); }
+function remove() {
+  if (clips.length < 2) return;
+  video.pause(); push(); clips.splice(sel, 1); sel = Math.min(sel, clips.length - 1); render();
+}
+function undo() {
+  if (!history.length) return;
+  video.pause(); ({clips, sel} = JSON.parse(history.pop())); render();
+}
+$('split').onclick = split;
+$('setIn').onclick = () => edgeAtHead('start');
+$('setOut').onclick = () => edgeAtHead('end');
+$('delete').onclick = remove;
+$('undo').onclick = undo;
+$('reset').onclick = () => { video.pause(); push(); clips = [{start: 0, end: duration, speed: 1}]; sel = 0; render(); };
+SPEEDS.forEach(s => {
+  const b = document.createElement('button');
+  b.textContent = s + '×'; b.dataset.s = s;
+  b.onclick = () => { if (clips[sel].speed === s) return; push(); clips[sel].speed = s; if (playing === sel) video.playbackRate = s; render(); };
+  $('speeds').append(b);
+});
+$('speedAll').onclick = () => { push(); const s = clips[sel].speed; clips.forEach(c => c.speed = s); video.playbackRate = s; render(); };
+$('zoom').onchange = () => {
+  timeline.style.width = $('zoom').value * 100 + '%'; render();
+  $('scroll').scrollLeft = video.currentTime / duration * timeline.offsetWidth - $('scroll').clientWidth / 2;
+};
+
+/* ---------- ลากบนไทม์ไลน์ ---------- */
+let drag = null;
+const timeAt = x => { const r = track.getBoundingClientRect(); return Math.max(0, Math.min(1, (x - r.left) / r.width)) * duration; };
+timeline.onpointerdown = e => {
+  e.preventDefault(); timeline.focus({preventScroll: true}); video.pause();
+  timeline.setPointerCapture(e.pointerId);
+  const edge = e.target.dataset.h, clip = e.target.closest('.clip');
+  if (edge) { drag = {edge, before: snapshot()}; goto(clips[sel][edge]); return; }
+  drag = {};
+  if (clip) sel = Number(clip.dataset.i);
+  goto(timeAt(e.clientX)); render();
+};
+timeline.onpointermove = e => {
+  if (!drag) return;
+  if (drag.edge) { goto(setEdge(drag.edge, timeAt(e.clientX))); render(); }
+  else goto(timeAt(e.clientX));
+};
+timeline.onpointerup = timeline.onpointercancel = () => {
+  if (drag?.edge && drag.before !== snapshot()) push(drag.before);
+  drag = null; if (duration) render();
+};
+addEventListener('keydown', e => {
+  if (job || !$('modal').hidden) { if (e.key === 'Escape') closeModal(); return; }
+  if (mode === 'story') { if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); storyUndo(); } else if (e.code === 'Space' && !e.target.matches('button,select,input')) { e.preventDefault(); sToggle(); } return; }
+  if ($('editor').hidden) return;
+  if (e.target.matches('select,input') || (e.target.matches('button') && e.code === 'Space')) return;
+  const step = e.shiftKey ? 1 : 1 / 30;
+  const actions = {Space: toggle, KeyS: split, KeyI: () => edgeAtHead('start'), KeyO: () => edgeAtHead('end'),
+    Delete: remove, Backspace: remove, ArrowLeft: () => goto(video.currentTime - step), ArrowRight: () => goto(video.currentTime + step)};
+  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); undo(); }
+  else if (!e.ctrlKey && !e.metaKey && !e.altKey && actions[e.code]) { e.preventDefault(); actions[e.code](); }
+});
+
+/* ---------- ส่งออก: เล่นคลิปลง canvas แล้วบันทึกด้วย MediaRecorder ---------- */
+const src = document.createElement('video'); // ตัวอ่านสำหรับส่งออกโดยเฉพาะ
+src.playsInline = true; src.preload = 'auto';
+let audioCtx = null, audioNode = null, audioDest = null;
+function pickType(withAudio) {
+  const a = withAudio;
+  return [a ? 'video/mp4;codecs=avc1.64002A,mp4a.40.2' : 'video/mp4;codecs=avc1.64002A',
+    a ? 'video/mp4;codecs=avc1.42E02A,mp4a.40.2' : 'video/mp4;codecs=avc1.42E02A',
+    a ? 'video/webm;codecs=vp9,opus' : 'video/webm;codecs=vp9',
+    a ? 'video/webm;codecs=vp8,opus' : 'video/webm;codecs=vp8', 'video/webm', 'video/mp4']
+    .find(t => MediaRecorder.isTypeSupported(t));
+}
+async function exportVideo() {
+  if (job) return;
+  video.pause();
+  if (!window.MediaRecorder || !canvas.captureStream) return alertLine('เบราว์เซอร์นี้ส่งออกไม่ได้ ลองใช้ Chrome หรือ Edge รุ่นล่าสุด');
+  const me = job = {cancel: false};
+  const list = clips.map(c => ({...c})), total = outLength();
+  let withAudio = $('audio').checked, rec = null, stream = null, lock = null;
+  $('modal').hidden = false; canvas.hidden = false; $('result').hidden = true; $('download').hidden = true;
+  $('bar').hidden = false; $('bar').value = 0; $('mTitle').textContent = 'กำลังส่งออก'; $('close').textContent = 'ยกเลิก';
+  $('status').textContent = 'กำลังเตรียม… กรุณาเปิดแท็บนี้ค้างไว้'; $('close').focus();
+  try {
+    // ต้องปลุกเสียงและตัวเล่นระหว่างที่ยังอยู่ในจังหวะกดปุ่ม
+    src.src = url;
+    src.muted = !withAudio;
+    if (withAudio) {
+      try {
+        if (!audioNode) {
+          audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+          audioDest = audioCtx.createMediaStreamDestination();
+          audioNode = audioCtx.createMediaElementSource(src);
+          exportGain = audioCtx.createGain();
+          audioNode.connect(exportGain);
+          exportGain.connect(audioDest);
+        }
+        exportGain.gain.value = volume;
+        audioCtx.resume();
+      } catch (e) { withAudio = false; src.muted = true; }
+    }
+    src.play().then(() => src.pause(), () => {});
+    await once(src, 'loadeddata');
+    lock = await navigator.wakeLock?.request('screen').catch(() => null);
+
+    const limit = Number($('quality').value);
+    const scale = limit ? Math.min(1, limit / Math.min(src.videoWidth, src.videoHeight)) : 1;
+    canvas.width = Math.round(src.videoWidth * scale / 2) * 2;
+    canvas.height = Math.round(src.videoHeight * scale / 2) * 2;
+    const g = canvas.getContext('2d');
+    const draw = () => g.drawImage(src, 0, 0, canvas.width, canvas.height);
+
+    stream = canvas.captureStream(30);
+    if (withAudio) stream.addTrack(audioDest.stream.getAudioTracks()[0].clone());
+    const type = pickType(withAudio);
+    rec = new MediaRecorder(stream, {mimeType: type, videoBitsPerSecond: Math.round(Math.max(2e6, Math.min(16e6, canvas.width * canvas.height * 30 * 0.14))), audioBitsPerSecond: 160000});
+    const chunks = [];
+    let failed = null;
+    rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+    rec.onerror = e => failed = e.error || new Error('ตัวบันทึกขัดข้อง');
+
+    let done = 0, recorded = 0;
+    for (const c of list) {
+      src.pause();
+      await seek(src, c.start);
+      if (me.cancel) break;
+      src.playbackRate = c.speed;
+      if (withAudio) exportGain.gain.value = volume * (c.vol ?? 1);
+      draw();
+      await src.play();
+      if (rec.state === 'inactive') rec.start(500); else rec.resume();
+      let mark = performance.now();
+      await new Promise((resolve, reject) => {
+        let lastT = src.currentTime, stuck = 0;
+        const timer = setInterval(() => {
+          const now = performance.now(), dt = now - mark; mark = now;
+          if (me.cancel) return end(resolve);
+          if (failed) return end(() => reject(failed));
+          if (document.hidden) { // แท็บถูกซ่อน: พักไว้ ไม่ให้ภาพค้างในไฟล์
+            if (!src.paused) { src.pause(); rec.pause(); }
+            return;
+          }
+          if (src.paused && !src.ended && src.currentTime < c.end) { src.play().catch(() => {}); rec.resume(); return; }
+          recorded += dt / 1000;
+          draw();
+          $('bar').value = Math.min(1, (done + Math.max(0, src.currentTime - c.start) / c.speed) / total);
+          $('status').textContent = `${Math.floor($('bar').value * 100)}% · กรุณาเปิดแท็บนี้ค้างไว้`;
+          stuck = src.currentTime === lastT ? stuck + dt : 0; lastT = src.currentTime;
+          if (src.currentTime >= c.end - 0.01 || src.ended) end(resolve);
+          else if (stuck > 8000) end(() => reject(new Error('วิดีโอหยุดเล่นระหว่างส่งออก')));
+        }, 1000 / 60);
+        const end = fn => { clearInterval(timer); fn(); };
+      });
+      rec.pause(); src.pause();
+      done += (c.end - c.start) / c.speed;
+      if (me.cancel) break;
+    }
+    if (rec.state !== 'inactive') { const stopped = new Promise(r => rec.onstop = r); rec.stop(); await stopped; }
+    if (me.cancel) return;
+    let blob = new Blob(chunks, {type: type.split(';')[0]});
+    if (!blob.size) throw new Error('ไม่ได้ข้อมูลวิดีโอ');
+    const ext = type.startsWith('video/mp4') ? 'mp4' : 'webm';
+    if (ext === 'webm') blob = await fixWebmDuration(blob, recorded * 1000);
+    output = {blob, name: `${baseName}-edited.${ext}`};
+    keepOutput();
+    if ($('result').src) URL.revokeObjectURL($('result').src);
+    $('result').src = URL.createObjectURL(blob);
+    canvas.hidden = true; $('result').hidden = false; $('bar').hidden = true; $('download').hidden = false;
+    $('mTitle').textContent = 'เสร็จแล้ว';
+    $('status').textContent = `${output.name} · ${(blob.size / 1048576).toFixed(1)} MB` + (withAudio ? '' : ' · ไม่มีเสียง');
+    $('close').textContent = 'ปิด';
+  } catch (e) {
+    if (!me.cancel) {
+      $('mTitle').textContent = 'ส่งออกไม่สำเร็จ'; $('bar').hidden = true; $('close').textContent = 'ปิด';
+      $('status').textContent = e.message + ' — ลองลดความละเอียด หรือใช้ Chrome รุ่นล่าสุด';
+    }
+  } finally {
+    src.pause();
+    if (rec && rec.state !== 'inactive') rec.stop();
+    stream?.getTracks().forEach(t => t.stop());
+    lock?.release();
+    if (job === me) job = null;
+  }
+}
+// WebM จาก MediaRecorder ไม่มีค่าความยาว จึงเติมให้เพื่อให้เลื่อนดูได้
+async function fixWebmDuration(blob, ms) {
+  const head = new Uint8Array(await blob.slice(0, 4096).arrayBuffer());
+  for (let i = 0; i < head.length - 12; i++) {
+    if (head[i] !== 0x15 || head[i+1] !== 0x49 || head[i+2] !== 0xA9 || head[i+3] !== 0x66) continue;
+    let len = 1; while (len <= 8 && !(head[i+4] & (0x100 >> len))) len++;
+    let size = head[i+4] & ((0x100 >> len) - 1);
+    for (let k = 1; k < len; k++) size = size * 256 + head[i+4+k];
+    const start = i + 4 + len, info = head.slice(start, start + size);
+    if (start + size > head.length) return blob;
+    for (let k = 0; k < info.length - 2; k++) if (info[k] === 0x44 && info[k+1] === 0x89) return blob;
+    const dur = new Uint8Array(11); dur.set([0x44, 0x89, 0x88]);
+    new DataView(dur.buffer).setFloat64(3, ms); // หน่วยเวลาเริ่มต้น = 1 ms
+    const newSize = new Uint8Array(8); let v = size + 11;
+    for (let k = 7; k > 0; k--) { newSize[k] = v % 256; v = Math.floor(v / 256); }
+    newSize[0] = 1;
+    return new Blob([head.slice(0, i + 4), newSize, info, dur, blob.slice(start + size)], {type: blob.type});
+  }
+  return blob;
+}
+async function download() {
+  if (!output) return;
+  if (downloads) {
+    try { await downloads.save({filename: output.name, data: output.blob}); $('status').textContent = 'บันทึกแล้ว'; }
+    catch (e) { $('status').textContent = e.code === 'declined' ? 'ยกเลิกการบันทึก กดดาวน์โหลดอีกครั้งได้' : 'บันทึกไม่ได้ในหน้านี้ (' + e.code + ')'; }
+    return;
+  }
+  const a = document.createElement('a'), u = URL.createObjectURL(output.blob);
+  a.href = u; a.download = output.name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 60000);
+}
+function closeModal() { if (job) job.cancel = true; job = null; $('result').pause(); $('modal').hidden = true; $('sLast').disabled = $('vLast').disabled = !output; }
+function openLast() {
+  if (job || !output) return;
+  on = false; preview.pause(); video.pause(); show();
+  $('modal').hidden = false; canvas.hidden = true; $('bar').hidden = true; $('result').hidden = false; $('download').hidden = false;
+  $('mTitle').textContent = 'ไฟล์ที่ส่งออกล่าสุด'; $('close').textContent = 'ปิด';
+  $('status').textContent = `${output.name} · ${(output.blob.size / 1048576).toFixed(1)} MB`;
+}
+$('sLast').onclick = $('vLast').onclick = openLast;
+
+/* ---------- เก็บไฟล์ที่ส่งออกล่าสุดไว้ข้ามการรีเฟรช ---------- */
+async function keepOutput() {
+  const mine = output;
+  $('keepMsg').textContent = 'กำลังเก็บไฟล์ไว้ในเบราว์เซอร์… อย่าเพิ่งปิดหรือรีเฟรชหน้า';
+  try {
+    navigator.storage?.persist?.().catch(() => {});
+    await idb('readwrite', s => s.delete('output'));
+    await idb('readwrite', s => s.put(mine, 'output'));
+    if (output === mine) $('keepMsg').textContent = 'เก็บไว้แล้ว รีเฟรชหรือปิดหน้าก็ยังเปิดได้';
+  } catch (e) {
+    if (output === mine) $('keepMsg').textContent = 'เก็บไฟล์ไว้ไม่ได้ (พื้นที่อาจไม่พอ) กรุณาดาวน์โหลดก่อนปิดหน้า';
+  }
+}
+async function restoreOutput() {
+  const saved = await idb('readonly', s => s.get('output'));
+  if (!saved || output || job) return;
+  output = saved; $('result').src = URL.createObjectURL(saved.blob);
+  $('sLast').disabled = $('vLast').disabled = false;
+}
+$('removeOut').onclick = () => {
+  del('output'); output = null; closeModal();
+  $('result').removeAttribute('src'); $('result').load(); $('keepMsg').textContent = '';
+};
+restoreOutput().catch(() => {});
+$('export').onclick = exportVideo;
+$('download').onclick = download;
+$('close').onclick = closeModal;
+
+/* ---------- โหมดภาพเล่าเรื่อง ---------- */
+let mode = 'story', shots = [], cues = [], narration = null, narrLen = 0, pos = 0, narrNames = [], on = false, mark = 0, cur = 0, range = null;
+const view = $('view'), preview = new Audio(), exAudio = new Audio();
+let storyNode = null, storyDest = null;
+const NAME = /S(\d{3,})[ _-]+(\d{2})[ _-]+(\d{2})[ _-]+(\d{2})/i;
+
+function setMode(m) {
+  if (job) return;
+  mode = m; on = false; preview.pause(); video.pause();
+  $('tabStory').setAttribute('aria-selected', m === 'story'); $('tabVideo').setAttribute('aria-selected', m === 'video');
+  $('story').hidden = m !== 'story';
+  $('editor').hidden = m !== 'video' || !url; $('drop').hidden = m !== 'video' || !!url;
+  $('change').hidden = m !== 'video' || !url; $('fileName').hidden = m !== 'video';
+}
+$('tabStory').onclick = () => setMode('story');
+$('tabVideo').onclick = () => setMode('video');
+
+function parseSrt(text) {
+  const sec = m => +m[0] * 3600 + +m[1] * 60 + +m[2] + +m[3].padEnd(3, '0') / 1000;
+  return text.replace(/\r/g, '').split(/\n\s*\n/).map(block => {
+    const lines = block.split('\n'), i = lines.findIndex(l => l.includes('-->'));
+    if (i < 0) return null;
+    const [a, b] = lines[i].split('-->').map(x => x.match(/(\d+):(\d+):(\d+)[,.](\d+)/)?.slice(1));
+    return a && b ? {start: sec(a), end: sec(b), text: lines.slice(i + 1).join(' ').replace(/<[^>]+>/g, '').trim()} : null;
+  }).filter(Boolean);
+}
+let skipped = [];
+async function addFiles(files) {
+  if (job) return;
+  on = false; preview.pause(); skipped = [];
+  const before = storySnap();
+  const sounds = [];
+  for (const f of [...files]) {
+    if (/\.srt$/i.test(f.name)) { cues = parseSrt(await f.text()); if (!cues.length) skipped.push(f.name + ' (อ่าน SRT ไม่ได้)'); }
+    else if (f.type.startsWith('audio/') || /\.(mp3|wav|m4a|aac|ogg)$/i.test(f.name)) {
+      sounds.push(f);
+    } else if (f.type.startsWith('image/')) {
+      const m = f.name.match(NAME);
+      if (!m) { skipped.push(f.name + ' (ชื่อไม่ตรงรูปแบบ)'); continue; }
+      const img = new Image(), u = URL.createObjectURL(f);
+      img.src = u;
+      try { await img.decode(); } catch (e) { URL.revokeObjectURL(u); skipped.push(f.name + ' (เปิดภาพไม่ได้)'); continue; }
+      const no = +m[1], old = shots.findIndex(x => x.no === no);
+      if (old >= 0) shots.splice(old, 1);
+      shots.push({file: f, no, named: +m[2] * 3600 + +m[3] * 60 + +m[4], nudge: 0, img, name: f.name});
+    } else skipped.push(f.name + ' (ไม่รองรับ)');
+  }
+  if (sounds.length) await setNarration(sounds);
+  shots.sort((a, b) => a.no - b.no);
+  if (cues !== before.cues || narration !== before.narration || shots.length !== before.shots.length || shots.some(x => !before.shots.some(b => b.img === x.img))) keepUndo(before);
+  refresh();
+}
+// หลายไฟล์: ต่อกันตามลำดับชื่อ (2 มาก่อน 10) เป็น WAV โมโนไฟล์เดียว
+async function setNarration(files) {
+  files.sort((a, b) => a.name.localeCompare(b.name, 'th', {numeric: true}));
+  $('sWarn').textContent = 'กำลังเตรียมเสียง…';
+  $('sExport').disabled = true;
+  let blob = files[0], used = [files[0].name];
+  if (files.length > 1) {
+    const RATE = 44100, parts = [];
+    used = [];
+    try {
+      const ctx = new OfflineAudioContext(1, 1, RATE);
+      for (const f of files) {
+        try {
+          const b = await ctx.decodeAudioData(await f.arrayBuffer());
+          const pcm = new Int16Array(b.length);
+          const ch = Array.from({length: b.numberOfChannels}, (_, i) => b.getChannelData(i));
+          for (let i = 0; i < b.length; i++) {
+            let v = 0;
+            for (const c of ch) v += c[i];
+            pcm[i] = Math.max(-1, Math.min(1, v / ch.length)) * 32767;
+          }
+          parts.push(pcm); used.push(f.name);
+        } catch (e) { skipped.push(f.name + ' (เปิดเสียงไม่ได้)'); }
+      }
+      if (!parts.length) return;
+      blob = wavBlob(parts, RATE);
+    } catch (e) { skipped.push('ต่อเสียงไม่สำเร็จ ไฟล์อาจยาวเกินหน่วยความจำ'); return; }
+  }
+  const u = URL.createObjectURL(blob), a = new Audio(); a.preload = 'metadata';
+  try { const p = once(a, 'loadedmetadata'); a.src = u; await p; if (!isFinite(a.duration)) throw 0; }
+  catch (e) { URL.revokeObjectURL(u); skipped.push(used[0] + ' (เปิดเสียงไม่ได้)'); return; }
+  narrBlob = blob; narration = u; narrLen = a.duration; narrNames = used; preview.src = u;
+}
+function wavBlob(parts, rate) {
+  const bytes = parts.reduce((n, p) => n + p.byteLength, 0), h = new DataView(new ArrayBuffer(44));
+  const str = (at, t) => [...t].forEach((c, i) => h.setUint8(at + i, c.charCodeAt(0)));
+  str(0, 'RIFF'); h.setUint32(4, 36 + bytes, true); str(8, 'WAVEfmt ');
+  h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true);
+  h.setUint32(24, rate, true); h.setUint32(28, rate * 2, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true);
+  str(36, 'data'); h.setUint32(40, bytes, true);
+  return new Blob([h.buffer, ...parts], {type: 'audio/wav'});
+}
+function storyLen() {
+  return Math.max(narrLen, narrLen ? 0 : cues.at(-1)?.end || 0, narrLen || !shots.length ? 0 : shots.at(-1).start + 6);
+}
+function refresh() {
+  // ชื่อไฟล์ตัดมิลลิวินาทีออก ถ้ามี SRT จะดึงเวลาจริงกลับมา
+  shots.forEach(s => {
+    const cue = cues.find(c => Math.floor(c.start) === s.named);
+    s.start = Math.max(0, (cue ? cue.start : s.named) + s.nudge);
+  });
+  const len = storyLen(), warn = [...skipped.map(x => 'ข้าม: ' + x)];
+  shots.forEach((s, i) => {
+    s.end = shots[i + 1]?.start ?? len;
+    const prev = shots[i - 1]?.no ?? 0, id = n => 'S' + String(n).padStart(3, '0');
+    if (s.no > prev + 1) warn.push(`ขาดภาพ ${id(prev + 1)}${s.no > prev + 2 ? '–' + id(s.no - 1) : ''}`);
+    if (s.end <= s.start) warn.push(`${id(s.no)} เวลาซ้อนหรือเกินความยาวเสียง จึงไม่แสดง`);
+    else if (s.end - s.start > 8.9 || s.end - s.start < 3) warn.push(`${id(s.no)} แสดง ${(s.end - s.start).toFixed(1)} วิ (แนะนำ 4–8)`);
+  });
+  if (shots.length && !narration) warn.push('ยังไม่มีเสียงพากย์ (ส่งออกได้แบบไม่มีเสียง)');
+  if (narrNames.length > 1) warn.unshift('ลำดับเสียง: ' + narrNames.join(' → '));
+  $('sWarn').textContent = warn.join('\n');
+  $('sInfo').textContent = `${shots.length} ภาพ · เสียง ${narration ? fmt(narrLen) : '—'} · SRT ${cues.length || '—'} บรรทัด`;
+  $('sSeek').max = len || 1;
+  $('sExport').disabled = !shots.length;
+  cur = Math.min(cur, Math.max(0, shots.length - 1));
+  const strip = $('strip'); strip.innerHTML = shots.length ? '' : '<p>ยังไม่มีภาพ</p>';
+  shots.forEach((s, i) => {
+    const b = document.createElement('button'), img = new Image(), t = document.createElement('span');
+    img.src = s.img.src; img.alt = ''; t.textContent = `S${String(s.no).padStart(3, '0')} · ${fmt(s.start)}`;
+    b.append(img, t); b.onclick = () => move(shots[i].start); strip.append(b);
+  });
+  cur = -1; move(Math.min(pos, len));
+  saveStory();
+}
+const shotAt = t => { let i = 0; while (i + 1 < shots.length && shots[i + 1].start <= t) i++; return i; };
+function wrap(g, text, max) {
+  const parts = window.Intl?.Segmenter ? [...new Intl.Segmenter('th', {granularity: 'word'}).segment(text)].map(x => x.segment) : text.split(/(?<= )/);
+  const lines = [''];
+  for (const p of parts) {
+    if (g.measureText(lines.at(-1) + p).width > max && lines.at(-1)) lines.push(p.trimStart());
+    else lines[lines.length - 1] += p;
+  }
+  return lines;
+}
+function frame(cv, t) {
+  const g = cv.getContext('2d'), W = cv.width, H = cv.height;
+  g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+  if (!shots.length) return;
+  const i = shotAt(t), s = shots[i], img = s.img;
+  const k = Math.max(0, Math.min(1, (t - (i ? s.start : 0)) / Math.max(0.1, s.end - (i ? s.start : 0))));
+  const zoom = $('sMotion').checked ? 1 + 0.06 * (i % 2 ? 1 - k : k) : 1;
+  const scale = Math.max(W / img.naturalWidth, H / img.naturalHeight) * zoom, w = img.naturalWidth * scale, h = img.naturalHeight * scale;
+  g.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
+  const cue = $('sSubs').checked && cues.find(c => t >= c.start && t < c.end);
+  if (cue) {
+    const size = Math.round(H * 0.052);
+    g.font = `600 ${size}px "IBM Plex Sans Thai", system-ui, sans-serif`; g.textAlign = 'center';
+    g.lineJoin = 'round'; g.lineWidth = size / 5; g.strokeStyle = '#000'; g.fillStyle = '#fff';
+    wrap(g, cue.text, W * 0.86).slice(0, 3).reverse().forEach((line, n) => {
+      const y = H * 0.93 - n * size * 1.45;
+      g.strokeText(line, W / 2, y); g.fillText(line, W / 2, y);
+    });
+  }
+}
+function show() {
+  frame(view, pos);
+  $('sSeek').value = pos; $('sTime').textContent = `${fmt(pos)} / ${fmt(storyLen())}`;
+  $('sPlay').textContent = on ? '❚❚ หยุด' : '▶ เล่น';
+  const i = shots.length ? shotAt(pos) : -1;
+  if (i !== cur) {
+    cur = i;
+    [...$('strip').children].forEach((b, n) => b.setAttribute('aria-current', n === i));
+    const b = $('strip').children[i];
+    if (b) $('strip').scrollLeft = b.offsetLeft - $('strip').clientWidth / 2 + 56;
+    shots[i + 1]?.img.decode().catch(() => {});
+  }
+}
+function move(t) { pos = Math.max(0, Math.min(storyLen(), t)); if (narration) preview.currentTime = pos; mark = performance.now(); show(); }
+let storyGain = null, exStoryGain = null;
+const sVol = () => $('sVolume').value / 100;
+function applyStoryVolume() {
+  $('sVolumeText').textContent = $('sVolume').value + '%';
+  if (!storyGain) {
+    if (sVol() === 1) return;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const gain = audioCtx.createGain();
+      audioCtx.createMediaElementSource(preview).connect(gain);
+      gain.connect(audioCtx.destination);
+      storyGain = gain;
+    } catch (e) { preview.volume = Math.min(1, sVol()); return; }
+  }
+  storyGain.gain.value = sVol();
+  audioCtx.resume();
+}
+$('sVolume').oninput = () => { applyStoryVolume(); saveStory(); };
+function sToggle() {
+  if (on) { on = false; preview.pause(); return show(); }
+  if (!shots.length && !narration) return;
+  if (pos >= storyLen() - 0.05) move(0);
+  on = true; mark = performance.now();
+  applyStoryVolume();
+  if (narration) { preview.playbackRate = +$('sSpeed').value; preview.currentTime = pos; preview.play().catch(() => { on = false; show(); }); }
+  show();
+}
+(function loop(now) {
+  if (on) {
+    pos = narration ? preview.currentTime : pos + (now - mark) / 1000 * +$('sSpeed').value;
+    mark = now;
+    if (pos >= storyLen() - 0.02 || (narration && preview.ended)) { on = false; preview.pause(); pos = storyLen(); }
+    show();
+  }
+  requestAnimationFrame(loop);
+})(0);
+$('sPick').onclick = () => $('sFiles').click();
+$('sFiles').onchange = async e => { const f = [...e.target.files]; e.target.value = ''; await addFiles(f); };
+$('sPlay').onclick = view.onclick = sToggle;
+$('sSeek').oninput = e => move(+e.target.value);
+$('sSpeed').onchange = () => { preview.playbackRate = +$('sSpeed').value; };
+$('sMotion').onchange = $('sSubs').onchange = show;
+function nudge(d) { if (!shots.length) return; keepUndo(); const s = shots[shotAt(pos)]; s.nudge += d; refresh(); move(s.start); }
+$('sEarly').onclick = () => nudge(-0.5);
+$('sLate').onclick = () => nudge(0.5);
+$('sDel').onclick = () => { if (!shots.length) return; keepUndo(); shots.splice(shotAt(pos), 1); refresh(); };
+function showRange() { $('sRange').textContent = range ? `ส่งออก ${fmt(range[0])} – ${range[1] == null ? 'จบ' : fmt(range[1])}` : 'ส่งออกทั้งคลิป'; }
+$('sIn').onclick = () => { range = [pos, range && range[1] > pos ? range[1] : null]; showRange(); };
+$('sOut').onclick = () => { if (pos > 0) range = [range && range[0] < pos ? range[0] : 0, pos]; showRange(); };
+$('sAll').onclick = () => { range = null; showRange(); };
+
+/* ---------- ส่งออกเร็ว: เข้ารหัสทีละเฟรมด้วย WebCodecs ไม่ต้องรอเล่นตามเวลาจริง แล้วสร้าง MP4 เอง ---------- */
+const FPS = 30, ARATE = 48000;
+async function fastConfig(height, withAudio) {
+  if (!window.VideoEncoder || !window.AudioEncoder) return null;
+  try {
+    const video = {codec: 'avc1.640028', width: height * 16 / 9, height, framerate: FPS, bitrate: height > 720 ? 8e6 : 4e6, avc: {format: 'avc'}};
+    if (!(await VideoEncoder.isConfigSupported(video)).supported) return null;
+    if (!withAudio) return {video, audio: null};
+    for (const codec of ['mp4a.40.2', 'opus']) {
+      const audio = {codec, sampleRate: ARATE, numberOfChannels: 1, bitrate: 128000};
+      if ((await AudioEncoder.isConfigSupported(audio)).supported) return {video, audio};
+    }
+  } catch (e) { /* ใช้วิธีอัดแบบเดิม */ }
+  return null;
+}
+// เปลี่ยนความเร็วเสียงโดยไม่ให้เสียงแหลมขึ้น (WSOLA)
+async function stretch(x, speed, length, check) {
+  const out = new Float32Array(length);
+  if (speed === 1) { out.set(x.subarray(0, length)); return out; }
+  const N = 2048, H = N / 2, S = 512, win = Float32Array.from({length: N}, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N));
+  let prev = 0;
+  for (let k = 0; k * H < length; k++) {
+    const ideal = Math.round(k * H * speed);
+    if (ideal >= x.length) break;
+    let at = ideal;
+    if (k) {
+      let best = -Infinity;
+      for (let d = -S; d <= S; d += 2) {
+        const p = ideal + d;
+        if (p < 0 || p + H > x.length || prev + N > x.length) continue;
+        let c = 0, e = 1e-9;
+        for (let i = 0; i < H; i += 8) { c += x[p + i] * x[prev + H + i]; e += x[p + i] * x[p + i]; }
+        const score = c / Math.sqrt(e);
+        if (score > best) { best = score; at = p; }
+      }
+    }
+    for (let i = 0; i < N && k * H + i < length; i++) out[k * H + i] += (x[at + i] || 0) * (k || i >= H ? win[i] : 1);
+    prev = at;
+    if (k % 500 === 499) await check();
+  }
+  return out;
+}
+const breathe = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
+async function fastExport(cfg, me, from, to, speed) {
+  const total = Math.max(1, Math.ceil((to - from) / speed * FPS)), v = {samples: [], desc: null}, a = cfg.audio && {samples: [], desc: null};
+  let failed = null;
+  const collect = track => (chunk, meta) => {
+    const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data);
+    if (meta?.decoderConfig?.description) {
+      const d = meta.decoderConfig.description;
+      track.desc = new Uint8Array(ArrayBuffer.isView(d) ? d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength) : d.slice(0));
+    }
+    track.samples.push({data, key: chunk.type === 'key', ts: chunk.timestamp, dur: chunk.duration});
+  };
+  const check = async () => { if (failed) throw failed; if (me.cancel) throw new Error('ยกเลิก'); await breathe(); };
+  const room = async enc => { while (enc.encodeQueueSize > 6) { await check(); await new Promise(r => { enc.addEventListener('dequeue', r, {once: true}); setTimeout(r, 50); }); } };
+  const venc = new VideoEncoder({output: collect(v), error: e => failed = e});
+  let aenc = null;
+  try {
+    venc.configure(cfg.video);
+    if (a) {
+      $('status').textContent = 'กำลังเตรียมเสียง…';
+      const buf = await new OfflineAudioContext(1, 1, ARATE).decodeAudioData(await (await fetch(narration)).arrayBuffer());
+      const mono = new Float32Array(buf.length);
+      for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < d.length; i++) mono[i] += d[i] / buf.numberOfChannels; }
+      const pcm = await stretch(mono.subarray(Math.round(from * ARATE), Math.round(to * ARATE)), speed, Math.round(total / FPS * ARATE), check);
+      const gain = sVol();
+      if (gain !== 1) for (let i = 0; i < pcm.length; i++) pcm[i] = Math.max(-1, Math.min(1, pcm[i] * gain));
+      aenc = new AudioEncoder({output: collect(a), error: e => failed = e});
+      aenc.configure(cfg.audio);
+      for (let i = 0; i < pcm.length; i += 4096) {
+        const part = pcm.subarray(i, i + 4096);
+        const data = new AudioData({format: 'f32-planar', sampleRate: ARATE, numberOfChannels: 1, numberOfFrames: part.length, timestamp: Math.round(i / ARATE * 1e6), data: part});
+        aenc.encode(data); data.close();
+        await room(aenc);
+      }
+      await aenc.flush();
+    }
+    const began = performance.now();
+    let shown = -1;
+    for (let n = 0; n < total; n++) {
+      const t = Math.min(to - 0.001, from + n / FPS * speed), i = shotAt(t);
+      if (i !== shown) { shown = i; await shots[i].img.decode().catch(() => {}); }
+      frame(canvas, t);
+      const f = new VideoFrame(canvas, {timestamp: Math.round(n * 1e6 / FPS), duration: Math.round(1e6 / FPS)});
+      venc.encode(f, {keyFrame: n % (FPS * 2) === 0}); f.close();
+      await room(venc);
+      if (n % 15 === 0) {
+        $('bar').value = n / total;
+        const left = (performance.now() - began) / 1000 / (n + 1) * (total - n);
+        $('status').textContent = `${Math.floor(n / total * 100)}%` + (n > 60 ? ` · เหลือประมาณ ${fmt(left)}` : '');
+        await check();
+      }
+    }
+    await venc.flush();
+    if (failed) throw failed;
+    if (v.samples.length !== total) throw new Error(`เข้ารหัสภาพได้ไม่ครบ (${v.samples.length}/${total} เฟรม)`);
+    return makeMp4(v, a, cfg);
+  } finally {
+    if (venc.state !== 'closed') venc.close();
+    if (aenc && aenc.state !== 'closed') aenc.close();
+  }
+}
+// MP4 แบบไฟล์เดียวสมบูรณ์ (ไม่แบ่งส่วน) สารบัญอยู่ต้นไฟล์ จึงรู้ความยาวและเลื่อนดูได้ทันที
+function makeMp4(v, a, cfg) {
+  const bytes = (...parts) => {
+    const list = parts.map(p => typeof p === 'string' ? Uint8Array.from(p, c => c.charCodeAt(0)) : p);
+    const out = new Uint8Array(list.reduce((n, p) => n + p.length, 0));
+    let at = 0; for (const p of list) { out.set(p, at); at += p.length; }
+    return out;
+  };
+  const u32 = (...n) => { const d = new DataView(new ArrayBuffer(n.length * 4)); n.forEach((x, i) => d.setUint32(i * 4, x >>> 0)); return new Uint8Array(d.buffer); };
+  const u16 = (...n) => Uint8Array.from(n.flatMap(x => [(x >> 8) & 255, x & 255]));
+  const box = (type, ...body) => { const b = bytes(...body); return bytes(u32(b.length + 8), type, b); };
+  const full = (type, flags, ...body) => box(type, u32(flags), ...body);
+  const matrix = u32(0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000);
+  const tracks = [{...v, video: true, scale: FPS * 1000}];
+  if (a) tracks.push({...a, scale: ARATE});
+  for (const t of tracks) {
+    t.deltas = t.samples.map(s => t.video ? 1000 : Math.round(s.dur * ARATE / 1e6));
+    t.length = t.deltas.reduce((x, y) => x + y, 0);
+    t.chunks = [];
+  }
+  // สลับภาพกับเสียงทีละ 1 วินาที
+  const order = [];
+  for (const t of tracks) {
+    let time = 0;
+    t.samples.forEach((s, i) => {
+      const sec = Math.floor(time / t.scale), last = t.chunks.at(-1);
+      if (!last || last.sec !== sec) { const c = {sec, list: []}; t.chunks.push(c); order.push(c); }
+      t.chunks.at(-1).list.push(s); time += t.deltas[i];
+    });
+  }
+  order.sort((x, y) => x.sec - y.sec);
+  const runs = list => { const r = []; for (const x of list) { if (r.length && r.at(-1)[1] === x) r.at(-1)[0]++; else r.push([1, x]); } return r; };
+  const table = (type, rows, flags = 0) => full(type, flags, u32(rows.length, ...rows.flat()));
+  const desc = (tag, ...body) => { const b = bytes(...body); return bytes(Uint8Array.of(tag, b.length), b); };
+  const entry = t => {
+    if (t.video) return box('avc1', new Uint8Array(6), u16(1), new Uint8Array(16), u16(cfg.video.width, cfg.video.height),
+      u32(0x480000, 0x480000, 0), u16(1), new Uint8Array(32), u16(24, 0xffff), box('avcC', t.desc));
+    const head = bytes(new Uint8Array(6), u16(1), u32(0, 0), u16(1, 16, 0, 0), u32(ARATE * 65536));
+    if (cfg.audio.codec === 'opus') return box('Opus', head, box('dOps', Uint8Array.of(0, 1), u16(312), u32(ARATE), u16(0), Uint8Array.of(0)));
+    return box('mp4a', head, full('esds', 0, desc(3, u16(2), Uint8Array.of(0),
+      desc(4, Uint8Array.of(0x40, 0x15, 0, 0, 0), u32(128000, 128000), desc(5, t.desc)), desc(6, Uint8Array.of(2)))));
+  };
+  const moov = base => {
+    let at = base;
+    for (const c of order) { c.at = at; for (const s of c.list) at += s.data.length; }
+    const ms = t => Math.round(t.length / t.scale * 1000);
+    return box('moov',
+      full('mvhd', 0, u32(0, 0, 1000, Math.max(...tracks.map(ms)), 0x10000), u16(0x100, 0), u32(0, 0), matrix, u32(0, 0, 0, 0, 0, 0, tracks.length + 1)),
+      ...tracks.map((t, id) => {
+        const stbl = [full('stsd', 0, u32(1), entry(t)), table('stts', runs(t.deltas))];
+        if (t.video) {
+          const off = t.samples.map((s, i) => Math.round(s.ts * t.scale / 1e6) - i * 1000);
+          if (off.some(x => x)) stbl.push(table('ctts', runs(off), 0x01000000));
+          stbl.push(full('stss', 0, u32(t.samples.filter(s => s.key).length, ...t.samples.flatMap((s, i) => s.key ? [i + 1] : []))));
+        }
+        stbl.push(table('stsc', t.chunks.map((c, i) => [i + 1, c.list.length, 1])),
+          full('stsz', 0, u32(0, t.samples.length, ...t.samples.map(s => s.data.length))),
+          full('stco', 0, u32(t.chunks.length, ...t.chunks.map(c => c.at))));
+        return box('trak',
+          full('tkhd', 3, u32(0, 0, id + 1, 0, ms(t), 0, 0), u16(0, 0, t.video ? 0 : 0x100, 0), matrix,
+            u32(t.video ? cfg.video.width * 65536 : 0, t.video ? cfg.video.height * 65536 : 0)),
+          box('mdia', full('mdhd', 0, u32(0, 0, t.scale, t.length), u16(0x55c4, 0)),
+            full('hdlr', 0, u32(0), t.video ? 'vide' : 'soun', u32(0, 0, 0), Uint8Array.of(0)),
+            box('minf', t.video ? full('vmhd', 1, u32(0, 0)) : full('smhd', 0, u32(0)),
+              box('dinf', full('dref', 0, u32(1), full('url ', 1))), box('stbl', ...stbl))));
+      }));
+  };
+  const ftyp = box('ftyp', 'isom', u32(512), 'isomiso2avc1mp41');
+  const size = order.reduce((n, c) => n + c.list.reduce((m, s) => m + s.data.length, 0), 0);
+  if (size > 4e9) throw new Error('ไฟล์ใหญ่เกิน 4 GB ให้แบ่งส่งออกเป็นช่วง');
+  const head = moov(ftyp.length + moov(0).length + 8);
+  return new Blob([ftyp, head, u32(size + 8), bytes('mdat'), ...order.flatMap(c => c.list.map(s => s.data))], {type: 'video/mp4'});
+}
+
+async function exportStory() {
+  if (job || !shots.length) return;
+  on = false; preview.pause(); show();
+  if (!window.VideoEncoder && (!window.MediaRecorder || !canvas.captureStream)) { $('sWarn').textContent = 'เบราว์เซอร์นี้ส่งออกไม่ได้ ลองใช้ Chrome หรือ Edge รุ่นล่าสุด'; return; }
+  const me = job = {cancel: false};
+  const len = storyLen(), from = Math.min(range?.[0] ?? 0, len), to = Math.min(range?.[1] ?? len, len), speed = +$('sSpeed').value;
+  const withAudio = !!narration && from < narrLen;
+  let rec = null, stream = null, lock = null, timer = 0;
+  $('modal').hidden = false; canvas.hidden = false; $('result').hidden = true; $('download').hidden = true;
+  $('bar').hidden = false; $('bar').value = 0; $('mTitle').textContent = 'กำลังส่งออก'; $('close').textContent = 'ยกเลิก';
+  $('status').textContent = 'กำลังเตรียม…'; $('close').focus();
+  const finish = (blob, ext, note) => {
+    output = {blob, name: `zed-story.${ext}`};
+    keepOutput();
+    if ($('result').src) URL.revokeObjectURL($('result').src);
+    const info = `${output.name} · ${(blob.size / 1048576).toFixed(1)} MB` + note;
+    $('result').onloadedmetadata = () => { $('result').onloadedmetadata = null; const d = $('result').duration; if (isFinite(d)) $('status').textContent = `${info} · ยาว ${fmt(d)} (ควรได้ ${fmt((to - from) / speed)})`; };
+    $('result').src = URL.createObjectURL(blob);
+    canvas.hidden = true; $('result').hidden = false; $('bar').hidden = true; $('download').hidden = false;
+    $('mTitle').textContent = 'เสร็จแล้ว'; $('status').textContent = info; $('close').textContent = 'ปิด';
+  };
+  try {
+    if (to - from < 0.2) throw new Error('ช่วงส่งออกสั้นเกินไป');
+    const cfg = await fastConfig(+$('sSize').value, withAudio);
+    if (cfg) try {
+      lock = await navigator.wakeLock?.request('screen').catch(() => null);
+      canvas.height = cfg.video.height; canvas.width = cfg.video.width;
+      const blob = await fastExport(cfg, me, from, to, speed);
+      if (me.cancel) return;
+      finish(blob, 'mp4', !withAudio ? ' · ไม่มีเสียง' : cfg.audio.codec === 'opus' ? ' · เสียง Opus' : '');
+      return;
+    } catch (e) {
+      if (me.cancel || !window.MediaRecorder || !canvas.captureStream || e.message.includes('4 GB')) throw e;
+      console.warn(e);
+      $('bar').value = 0; $('status').textContent = 'ส่งออกเร็วไม่สำเร็จ กำลังเปลี่ยนไปอัดแบบเดิม…';
+    }
+    if (withAudio) {
+      if (!audioCtx || !storyNode) {
+        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+        storyDest = audioCtx.createMediaStreamDestination();
+        storyNode = audioCtx.createMediaElementSource(exAudio);
+        exStoryGain = audioCtx.createGain();
+        storyNode.connect(exStoryGain);
+        exStoryGain.connect(storyDest);
+      }
+      exStoryGain.gain.value = sVol();
+      audioCtx.resume();
+      exAudio.src = narration;
+      exAudio.play().then(() => exAudio.pause(), () => {});
+      await once(exAudio, 'loadeddata');
+      await seek(exAudio, from);
+      exAudio.playbackRate = speed;
+    }
+    lock = lock || await navigator.wakeLock?.request('screen').catch(() => null);
+    canvas.height = +$('sSize').value; canvas.width = canvas.height * 16 / 9;
+    await shots[shotAt(from)].img.decode().catch(() => {});
+    if (me.cancel) return;
+    frame(canvas, from);
+    stream = canvas.captureStream(30);
+    if (withAudio) stream.addTrack(storyDest.stream.getAudioTracks()[0].clone());
+    const type = pickType(withAudio), chunks = [];
+    rec = new MediaRecorder(stream, {mimeType: type, videoBitsPerSecond: canvas.height > 720 ? 8e6 : 4e6, audioBitsPerSecond: 160000});
+    let failed = null;
+    rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+    rec.onerror = e => failed = e.error || new Error('ตัวบันทึกขัดข้อง');
+    if (withAudio) await exAudio.play();
+    rec.start(1000);
+    let t = from, last = performance.now(), recorded = 0, prepared = -1, stuck = 0;
+    await new Promise((resolve, reject) => {
+      timer = setInterval(() => {
+        const now = performance.now(), dt = (now - last) / 1000; last = now;
+        if (me.cancel) return resolve();
+        if (failed) return reject(failed);
+        if (document.hidden) { if (rec.state === 'recording') { rec.pause(); exAudio.pause(); } return; }
+        if (rec.state === 'paused') { rec.resume(); if (withAudio && !exAudio.ended) exAudio.play().catch(() => {}); return; }
+        recorded += dt;
+        const before = t;
+        t = withAudio && !exAudio.ended ? exAudio.currentTime : t + dt * speed;
+        stuck = t === before ? stuck + dt : 0;
+        if (stuck > 8) return reject(new Error('เสียงหยุดเล่นระหว่างส่งออก'));
+        const i = shotAt(t);
+        if (i !== prepared) { prepared = i; shots[i + 1]?.img.decode().catch(() => {}); }
+        frame(canvas, Math.min(t, to - 0.001));
+        $('bar').value = (t - from) / (to - from);
+        $('status').textContent = `${Math.min(100, Math.floor($('bar').value * 100))}% · เหลือประมาณ ${fmt(Math.max(0, to - t) / speed)} · เปิดแท็บนี้ค้างไว้`;
+        if (t >= to) resolve();
+      }, 1000 / 30);
+    });
+    clearInterval(timer); exAudio.pause();
+    const stopped = new Promise(r => rec.onstop = r); rec.stop(); await stopped;
+    if (me.cancel) return;
+    let blob = new Blob(chunks, {type: type.split(';')[0]});
+    if (!blob.size) throw new Error('ไม่ได้ข้อมูลวิดีโอ');
+    const ext = type.startsWith('video/mp4') ? 'mp4' : 'webm';
+    if (ext === 'webm') blob = await fixWebmDuration(blob, recorded * 1000);
+    finish(blob, ext, ' · อัดแบบเดิม' + (withAudio ? '' : ' · ไม่มีเสียง'));
+  } catch (e) {
+    if (!me.cancel) { $('mTitle').textContent = 'ส่งออกไม่สำเร็จ'; $('bar').hidden = true; $('close').textContent = 'ปิด'; $('status').textContent = e.message; }
+  } finally {
+    clearInterval(timer); exAudio.pause();
+    if (rec && rec.state !== 'inactive') rec.stop();
+    stream?.getTracks().forEach(t => t.stop());
+    lock?.release();
+    if (job === me) job = null;
+  }
+}
+$('sExport').onclick = exportStory;
+
+/* ---------- ย้อนกลับ / ล้าง (ภาพเล่าเรื่อง) ---------- */
+let narrBlob = null, storyHistory = [], ready = false;
+function storySnap() { return {shots: shots.map(x => ({...x})), cues, narration, narrBlob, narrLen, narrNames, range}; }
+function keepUndo(s = storySnap()) { storyHistory.push(s); if (storyHistory.length > 50) storyHistory.shift(); $('sUndo').disabled = false; }
+function setStory(s) {
+  on = false; preview.pause(); skipped = [];
+  ({shots, cues, narration, narrBlob, narrLen, narrNames, range} = s);
+  if (narration) preview.src = narration; else { preview.removeAttribute('src'); preview.load(); }
+  showRange(); refresh();
+}
+function storyUndo() { if (job || !storyHistory.length) return; setStory(storyHistory.pop()); $('sUndo').disabled = !storyHistory.length; }
+function clearStory(part) { if (job) return; keepUndo(); setStory({...storySnap(), ...part}); }
+const noAudio = {narration: null, narrBlob: null, narrLen: 0, narrNames: []};
+$('sUndo').onclick = storyUndo;
+$('sNoAudio').onclick = () => { if (narration) clearStory(noAudio); };
+$('sNoSubs').onclick = () => { if (cues.length) clearStory({cues: []}); };
+$('sClear').onclick = () => { if (shots.length || narration || cues.length) clearStory({...noAudio, shots: [], cues: [], range: null}); };
+
+/* ---------- บันทึกงานอัตโนมัติ (IndexedDB) ---------- */
+const db = new Promise((res, rej) => {
+  const r = indexedDB.open('zed-editor', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('kv');
+  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+});
+db.catch(() => {});
+async function idb(access, op) {
+  const d = await db;
+  return new Promise((res, rej) => {
+    const t = d.transaction('kv', access), r = op(t.objectStore('kv'));
+    t.oncomplete = () => res(r.result); t.onabort = t.onerror = () => rej(t.error);
+  });
+}
+const saveFailed = () => $('saveMsg').textContent = 'บันทึกงานอัตโนมัติไม่ได้';
+const put = (key, value) => idb('readwrite', s => s.put(value, key)).then(() => $('saveMsg').textContent = '', saveFailed);
+const del = key => idb('readwrite', s => s.delete(key)).catch(saveFailed);
+const timers = {};
+function later(key, make) {
+  clearTimeout(timers[key]);
+  timers[key] = setTimeout(() => { const v = make(); if (v) put(key, v); }, 400);
+}
+function forgetVideo() { clearTimeout(timers.edit); del('video'); del('edit'); }
+$('forget').onclick = () => {
+  if (job) return;
+  loadId++; video.pause(); video.removeAttribute('src'); video.load();
+  URL.revokeObjectURL(url); url = ''; playing = -1; $('fileName').textContent = '';
+  forgetVideo(); setMode('video');
+};
+function saveStory() {
+  if (!ready) return;
+  later('story', () => ({
+    shots: shots.map(({file, no, named, nudge, name}) => ({file, no, named, nudge, name})),
+    cues, narrBlob, narrLen, narrNames, range,
+    motion: $('sMotion').checked, subs: $('sSubs').checked, speed: $('sSpeed').value, size: $('sSize').value, volume: $('sVolume').value
+  }));
+}
+['sMotion', 'sSubs', 'sSpeed', 'sSize'].forEach(id => $(id).addEventListener('change', saveStory));
+['sIn', 'sOut', 'sAll'].forEach(id => $(id).addEventListener('click', saveStory));
+
+async function restoreStory() {
+  const d = await idb('readonly', s => s.get('story'));
+  if (!d) return;
+  const list = [];
+  for (const x of d.shots) {
+    const img = new Image(); img.src = URL.createObjectURL(x.file);
+    await img.decode();
+    list.push({...x, img});
+  }
+  if (shots.length || narration || cues.length) return; // ผู้ใช้เพิ่มไฟล์ใหม่ไปแล้ว
+  $('sMotion').checked = d.motion; $('sSubs').checked = d.subs; $('sSpeed').value = d.speed; $('sSize').value = d.size;
+  $('sVolume').value = d.volume ?? 100; $('sVolumeText').textContent = $('sVolume').value + '%';
+  setStory({shots: list, cues: d.cues, narrBlob: d.narrBlob, narration: d.narrBlob && URL.createObjectURL(d.narrBlob), narrLen: d.narrLen, narrNames: d.narrNames, range: d.range});
+}
+async function restoreVideo() {
+  const file = await idb('readonly', s => s.get('video')), edit = await idb('readonly', s => s.get('edit'));
+  if (!file || url || loadId) return;
+  if (await load(file, true) && edit) { ({clips, sel} = edit); volume = edit.volume ?? 1; showVolume(); render(); }
+}
+refresh();
+restoreStory().then(() => { ready = true; saveStory(); }, () => $('saveMsg').textContent = 'เปิดงานที่บันทึกไว้ไม่ได้');
+restoreVideo().catch(() => {});
+</script>
+<style>
+@media (max-width:820px),(pointer:coarse){
+header{position:sticky;top:0;z-index:5;background:var(--bg);padding:8px 12px}
+button,select{min-height:44px;touch-action:manipulation}
+input[type=range]{min-height:36px}
+input[type=checkbox]{width:24px;height:24px;accent-color:var(--accent)}
+label.row{min-height:44px}
+nav button{flex:1}
+.tools button{flex:1 1 auto}
+#sTime{width:100%}
+#strip button{width:128px}
+.chips button{padding:0}
+.handle{width:24px}
+.handle::after{left:11px}
+.clip b{left:28px}
+#story,#editor{padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))}
+#export,#sExport{min-height:52px}
+#video{max-height:40vh}
+}
+</style>
+</body>
+</html>
